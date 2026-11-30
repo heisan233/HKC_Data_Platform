@@ -143,8 +143,11 @@ def test_workspace_reads_real_episode_tasks_and_video(monkeypatch, tmp_path: Pat
 
     assert listing.status_code == 200
     assert listing.json()["datasets"][0]["kind_label"] == "不可用数据集"
+    assert listing.json()["datasets"][0]["availability"] == "unavailable"
     assert listing.json()["datasets"][0]["total_episodes"] == 2
     assert workspace.status_code == 200
+    assert workspace.json()["dataset"]["availability"] == "unavailable"
+    assert workspace.json()["dataset"]["availability_label"] == "不可用数据集"
     assert workspace.json()["episodes"][0]["task"] == "old task"
     assert workspace.json()["episodes"][0]["num_frames"] == 2
     assert workspace.json()["episodes"][0]["duration_seconds"] == 0.1
@@ -321,31 +324,43 @@ def test_publish_episode_outcome_and_subtasks_as_sidecar_annotations(
     ]
 
 
-def test_available_dataset_is_excluded_from_annotation(monkeypatch, tmp_path: Path) -> None:
+def test_available_and_unavailable_datasets_are_both_eligible_for_annotation(
+    monkeypatch, tmp_path: Path
+) -> None:
     make_v3_dataset(tmp_path)
-    approve_dataset(tmp_path, "DS000001")
+    make_v3_dataset(tmp_path, dataset_id="ds-available")
+    approve_dataset(tmp_path, "DS000002")
     use_temporary_storage(monkeypatch, tmp_path)
 
     listing = client.get("/annotation/api/datasets")
-    workspace = client.get("/annotation/api/datasets/DS000001")
+    unavailable_workspace = client.get("/annotation/api/datasets/DS000001")
+    available_workspace = client.get("/annotation/api/datasets/DS000002")
     video = client.get(
-        "/annotation/api/datasets/DS000001/episodes/0/video",
+        "/annotation/api/datasets/DS000002/episodes/0/video",
         params={"camera": CAMERA},
     )
     publish = client.post(
         "/annotation/api/publish",
         json={
-            "dataset_id": "DS000001",
-            "version_name": "不可标注版本",
+            "dataset_id": "DS000002",
+            "version_name": "可用源标注版本",
             "changes": [{"episode_index": 0, "task": "new task"}],
         },
     )
 
     assert listing.status_code == 200
-    assert listing.json()["datasets"] == []
-    assert workspace.status_code == 404
-    assert video.status_code == 404
-    assert publish.status_code == 404
+    listed = {item["dataset_id"]: item for item in listing.json()["datasets"]}
+    assert listed["DS000001"]["availability_label"] == "不可用数据集"
+    assert listed["DS000002"]["availability_label"] == "可用数据集"
+    assert unavailable_workspace.status_code == 200
+    assert unavailable_workspace.json()["dataset"]["availability"] == "unavailable"
+    assert available_workspace.status_code == 200
+    assert available_workspace.json()["dataset"]["availability"] == "available"
+    assert available_workspace.json()["dataset"]["availability_label"] == "可用数据集"
+    assert video.status_code == 200
+    assert publish.status_code == 201
+    derived = DatasetRepository(tmp_path).get(publish.json()["dataset_id"])
+    assert derived["availability"] == "unavailable"
 
 
 def test_annotation_rejects_missing_reason_and_overlapping_subtasks(

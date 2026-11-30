@@ -35,7 +35,7 @@ git log -1 --oneline --decorate
 | `/ingestion/` | ingestion | VLA/WAM/EGO LeRobot v3 ZIP 上传；EGO 支持分块续传，可清空上传记录 |
 | `/api/v1/collector/*` | collector | 机器人 Token 预检、上传、防重复和改绑确认 |
 | `/qc/` | quality | VLA/WAM/EGO 方案模板、Doctor、机器人专项规则、VLM、人工审核和报告 |
-| `/annotation/` | annotation | Episode/task/Subtask 标注和完整派生发布 |
+| `/annotation/` | annotation | 可用/不可用 DS 的 Episode/task/Subtask 标注和完整派生发布 |
 | `/preprocess/` | processing | 筛除、拆分、合并、重排、去重和视频裁剪 |
 | `/export/` | conversion/export | HDF5 转换和 DS/CV 导出 |
 | `/training/` | training | VLA 训练：X-VLA、π₀ 与 SmolVLA 任务、离线评估、模型包和任务回收站 |
@@ -81,6 +81,7 @@ LeRobot v3 ZIP
 - 活跃质检方案名称唯一；
 - 质检方案固定绑定 VLA、WAM 或 EGO 类别以及 robot_type；
 - 源 DS 永远不原地修改；
+- 可用和不可用 DS 均可进入标注；标注发布的新派生 DS 默认不可用、待质检；
 - 普通删除进入回收站，永久清除前检查派生、转换和训练引用；
 - WAM 数据集的删除还会检查 LaWAM 训练任务引用；
 - 机器人页保留回收站 DS 的历史关联并显示回收状态，永久清除后关系才消失。
@@ -216,6 +217,7 @@ EGO 模板包含 `observation.state` 和 `action` 的维度、数值有效性及
 
 ## 11. 最近验证
 
+- 2026-11-30：标注页同时允许可用和不可用 LeRobot v3 数据集进入；可用源可读取工作台、播放视频并发布新的不可用派生 DS。标注集成测试 7 项、相关 Ruff、JavaScript 语法和差异检查通过。
 - 2026-11-26：数据处理页对 EGO 按所选 Episode 转码并缓存 H.264 原尺寸预览，播放范围改为从 0 秒开始；实际裁剪任务仍使用原视频及原始坐标。隔离 MySQL 下处理、标注和上传集成测试 36 项通过。
 - 2026-11-26：标注接口对 EGO 按所选 Episode 转码并缓存 H.264，工作台返回从 0 开始的相对播放时间；VLA/WAM 继续使用原视频。隔离 MySQL 下标注集成测试 7 项通过；重庆服务器 `DS000021` 的 Episode 1 生成约 8 秒 H.264 预览，播放范围从 0 秒开始。
 - 重庆服务器平台容器现通过 `deploy/compose.server-source.yaml` 只读挂载宿主 `app/` 和 `migrations/`，当前镜像为 `hkc-data-platform:v3.2.1-cq-ego-enhanced`。后续 Python 代码修改需重启平台容器，依赖和 Dockerfile 变化仍需构建镜像。

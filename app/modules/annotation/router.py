@@ -37,7 +37,7 @@ async def annotation_page(request: Request) -> HTMLResponse:
 
 @router.get("/api/datasets", response_class=JSONResponse)
 async def annotation_datasets() -> JSONResponse:
-    """列出可标注的原始和派生 LeRobot v3 数据集。"""
+    """列出可标注的可用和不可用 LeRobot v3 数据集。"""
 
     try:
         datasets = await run_in_threadpool(list_datasets, settings.data_root)

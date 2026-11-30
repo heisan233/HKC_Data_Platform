@@ -47,6 +47,7 @@ class DatasetRef:
     path: Path
     kind: str
     family: str = "vla"
+    availability: str = "unavailable"
 
 
 def _utc_now() -> str:
@@ -79,12 +80,13 @@ def _validate_dataset_id(dataset_id: str) -> None:
 
 
 def resolve_dataset(data_root: Path, dataset_id: str) -> DatasetRef:
-    """通过统一 DS 编号解析不可用数据集的真实目录。"""
+    """通过统一 DS 编号解析可用或不可用数据集的真实目录。"""
 
     _validate_dataset_id(dataset_id)
     try:
         record, candidate = datasets_service.resolve_registered_dataset(
-            data_root, dataset_id, availability="unavailable")
+            data_root, dataset_id
+        )
     except ValueError as exc:
         raise DatasetNotFoundError(f"未找到数据集 {dataset_id}。") from exc
     return DatasetRef(
@@ -92,6 +94,7 @@ def resolve_dataset(data_root: Path, dataset_id: str) -> DatasetRef:
         path=candidate,
         kind=record["storage_area"],
         family=record["dataset_family"],
+        availability=record["availability"],
     )
 
 
@@ -376,18 +379,23 @@ def load_episodes(dataset: DatasetRef) -> list[dict[str, Any]]:
 
 def list_datasets(data_root: Path) -> list[dict[str, Any]]:
     datasets: list[dict[str, Any]] = []
-    for record in DatasetRepository(data_root).list(availability="unavailable"):
+    for record in DatasetRepository(data_root).list():
         try:
             dataset = resolve_dataset(data_root, record["id"])
             info = _load_info(dataset)
         except AnnotationError:
             continue
+        availability_label = (
+            "可用数据集" if dataset.availability == "available" else "不可用数据集"
+        )
         datasets.append(
             {
                 "dataset_id": record["id"],
                 "dataset_name": record["name"],
                 "kind": "dataset",
-                "kind_label": "不可用数据集",
+                "kind_label": availability_label,
+                "availability": dataset.availability,
+                "availability_label": availability_label,
                 "total_episodes": int(info.get("total_episodes") or 0),
                 "total_frames": int(info.get("total_frames") or 0),
                 "fps": info.get("fps"),
@@ -406,6 +414,10 @@ def get_workspace(data_root: Path, dataset_id: str) -> dict[str, Any]:
         "dataset": {
             "dataset_id": dataset.dataset_id,
             "kind": dataset.kind,
+            "availability": dataset.availability,
+            "availability_label": (
+                "可用数据集" if dataset.availability == "available" else "不可用数据集"
+            ),
             "total_episodes": int(info.get("total_episodes") or len(episodes)),
             "total_frames": int(info.get("total_frames") or 0),
             "fps": info.get("fps"),
