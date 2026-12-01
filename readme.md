@@ -1,23 +1,25 @@
-# HKC VLA 数据采集平台
+# HKC 数据采集平台
 
-HKC 数采平台用于管理机器人采集的 LeRobot v3 数据集，并提供上传、质检、标注、
-处理、格式转换、导出和 X-VLA 训练任务入口。
+HKC 数采平台用于管理 VLA、WAM 和 EGO LeRobot v3 数据集，并提供上传、质检、
+标注、处理、格式转换、导出以及 VLA/WAM 模型训练任务入口。
 
-当前共同开发分支为 `integration/hs-lxp-v3.2.0-cq`。平台面向可信内网使用，
+当前共同开发分支为 `integration/hs-lxp-v3.2.1-cq`。平台面向可信内网使用，
 尚未配置 HTTPS，不应直接暴露到公网。
 
 ## 当前能力
 
 - 多用户登录、首次改密、个人中心和服务端会话；
 - 机器人档案、稳定 RB 编号、停用/恢复和采集 Token；
-- 网页 ZIP 上传与机器人命令行分布式上传；
+- VLA/WAM/EGO LeRobot v3 ZIP 网页上传，EGO 支持分块续传；
+- 机器人 Token 命令行分布式上传、防重复和改绑确认；
 - MySQL 统一 DS 登记、机器人关联、数据集详情和回收站；
-- LeRobot v3 Episode/task/Subtask 标注；
+- 可用和不可用 LeRobot v3 DS 的 Episode/task/Subtask 标注；
 - Episode 筛除、拆分、合并、重排、去重和视频画面裁剪；
-- Doctor、机器人规则、可选 VLM、人工审核和质检报告；
+- VLA/WAM/EGO 质检模板、Doctor、机器人专项规则、可选 VLM、人工审核和报告；
 - LeRobot v3 → HDF5 转换及数据集/转换结果导出；
 - Schema 扫描与 Episode/数值逐帧字段扩展；
-- X-VLA 训练任务、离线评估和模型包管理；
+- X-VLA、π₀、SmolVLA 任务、离线评估、模型包和任务回收站；
+- LaWAM 训练、评测、日志、指标曲线和任务回收站；
 - 工作台真实统计与脱敏访问日志。
 
 功能的准确边界和未完成项见
@@ -33,7 +35,8 @@ FastAPI 应用容器
         ├── MySQL 8.4：用户、编号、目录映射、任务和审核元数据
         ├── storage/：数据集、报告、导出包和模型文件
         ├── 可选 VLM 服务
-        └── 可选宿主训练执行器 → 独立 X-VLA Docker
+        ├── VLA 宿主执行器 → X-VLA / π₀ / SmolVLA 独立 Docker
+        └── LaWAM 宿主执行器 → LaWAM 独立 Docker 运行时
 ```
 
 平台镜像不包含 CUDA、ROS 或模型训练依赖。训练环境必须与平台应用容器隔离。
@@ -129,16 +132,17 @@ docker compose --env-file .env -f compose.yaml -f compose.dev.yaml down
 ## 数据集流程
 
 ```text
-上传 LeRobot v3 ZIP
+上传 VLA / WAM / EGO LeRobot v3 ZIP
     ↓ 安全解压、最低结构校验、分配 DS 编号
 不可用 / 待质检
-    ├── 标注 → 新的不可用 DS
+    ├── 可进入标注 → 新的不可用 DS
     ↓ Doctor、规则、可选 VLM、人工审核
 可用
+    ├── 可进入标注 → 新的不可用 DS
     ├── 数据处理 → 新 DS → 重新质检
     ├── 数据定义 → 新 DS → 重新质检
     ├── HDF5 转换与导出
-    └── X-VLA 训练
+    └── VLA 进入 X-VLA / π₀ / SmolVLA，WAM 进入 LaWAM
 ```
 
 任何派生操作都不会原地修改源 DS。数据集显示名称必须唯一；质检方案的活跃名称也
@@ -162,7 +166,9 @@ docker compose --env-file .env -f compose.yaml -f compose.dev.yaml down
 | `deploy/compose.lan.yaml` | 指定可信局域网 IPv4，端口 8000 |
 | `deploy/compose.local-mysql.yaml` | 本机并行验收，`127.0.0.1:18001` |
 | `compose.server.yaml` | 服务器发布，默认 `0.0.0.0:18000` |
-| `deploy/compose.training-agent.yaml` | 可选宿主训练执行器 socket |
+| `deploy/compose.server-source.yaml` | 服务器只读挂载 `app/` 和 `migrations/` |
+| `deploy/compose.training-agent.yaml` | 可选 VLA 宿主训练执行器 socket |
+| `deploy/compose.lawam-agent.yaml` | 可选 LaWAM 宿主训练执行器 socket |
 
 具体命令见 [`how_use.md`](how_use.md) 和
 [`deploy/README.md`](deploy/README.md)。

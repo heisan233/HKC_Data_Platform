@@ -1,16 +1,17 @@
 # HKC 数采平台协作约定
 
-更新日期：2026-11-11
+更新日期：2026-12-01
 
 本文只记录当前协作方式和最近一次交接，不保存旧版本流水账。架构规则以
 `AGENTS.md` 为准，功能状态以 `docs/CODEX_CURRENT_STATE.md` 为准。
 
 ## 1. 当前共同基线
 
-- 分支：`integration/hs-lxp-v3.2.0-cq`；
+- 分支：`integration/hs-lxp-v3.2.1-cq`；
 - 应用：FastAPI + MySQL 8.4；
 - 数据格式：LeRobot v3；
-- 训练：宿主执行器调用独立 X-VLA Docker；
+- 训练：VLA 宿主执行器调用 X-VLA、π₀ 或 SmolVLA 独立 Docker；WAM 由
+  独立 LaWAM 宿主执行器和运行时执行；
 - 旧 SQLite 和历史分支不再作为当前实现依据。
 
 开始工作前：
@@ -36,7 +37,7 @@ LXP：
 - 数据管理、详情和回收站页面；
 - 质检报告展示；
 - 格式转换与导出；
-- X-VLA 训练接入。
+- X-VLA、π₀、SmolVLA 和 LaWAM 训练接入。
 
 共同评审：
 
@@ -54,6 +55,10 @@ LXP：
 
 - 对外主标识始终使用 DS 编号；
 - 真实路径通过 MySQL 的 `storage_area + storage_relpath` 解析；
+- `dataset_family` 只允许 VLA、WAM 或 EGO，上传、登记、派生、质检和训练筛选
+  必须保持类别一致；
+- 新 DS 默认不可用、待质检；可用和不可用 DS 均可进入标注，标注派生 DS
+  仍默认不可用、待质检；
 - 数据集显示名称唯一，比较忽略首尾空格和英文大小写；
 - 发布新 DS 必须使用统一发布服务，不直接写登记表；
 - 源 DS 不原地修改；
@@ -70,6 +75,7 @@ LXP：
 
 - 新 DS 默认不可用、待质检；
 - 活跃质检方案名称唯一；
+- 质检方案必须绑定 VLA、WAM 或 EGO 类别以及 `robot_type`；
 - 自动检查完成后仍需人工审核；
 - PASS 标记可用，RECAPTURE 标记不可用；
 - 质检报告文件和 MySQL 任务/审核记录是两类不同信息。
@@ -90,6 +96,7 @@ LXP：
 - `app/core/config.py`、`app/core/paths.py`；
 - `app/db/`、`migrations/mysql/`；
 - `app/modules/datasets/lerobot_v3.py`；
+- `app/modules/training/`、`deploy/training_agent.py`、`deploy/lawam_agent.py`；
 - `compose*.yaml`、`deploy/compose*.yaml`、`Dockerfile`；
 - `pyproject.toml`、`.gitignore`、`.dockerignore`；
 - 根 README、当前状态和协作文档。
@@ -126,41 +133,32 @@ Compose、JavaScript、真实文件和服务器变更还要执行对应专项验
 
 ## 7. 最近交接
 
-日期：2026-11-11
+日期：2026-12-01
 
-分支：`integration/hs-lxp-v3.2.0-cq`
+分支：`integration/hs-lxp-v3.2.1-cq`
 
-本地已完成：
+当前功能基线：
 
-- 回收站 DS 继续显示在机器人关联列表，并标记“回收站”；永久清除后关系消失；
-- 新增采集端上传标记清理工具；
-- 数据集显示名称不可重复；
-- 活跃质检方案名称不可重复；
-- 精简并重写项目 Markdown 文档。
-
-名称规则：
-
-- 忽略首尾空格和英文大小写；
-- 回收站中的 DS 仍占用显示名称；
-- 既有重复记录不会自动改名或删除；
-- 自动上传工具使用文件夹名或 ZIP 去扩展名作为显示名称；
-- 旧单 ZIP 工具支持 `--name`。
+- 本地 HEAD 为 `df63df4`，与 `origin/integration/hs-lxp-v3.2.1-cq` 对齐；
+- VLA/WAM/EGO 数据集类别、上传、详情、质检和回收站已进入当前分支；
+- 质检支持分类模板、参考数据集、机器人专项规则和实际 Parquet/MP4 检查；
+- 标注页允许可用和不可用 LeRobot v3 DS 进入，发布的派生 DS 仍默认不可用、
+  待质检；
+- VLA 训练已接入 X-VLA、π₀ 和 SmolVLA，WAM 训练已接入独立 LaWAM 执行器。
 
 验证状态：
 
-- 完整 pytest：`161 passed`；
-- 本轮相关文件 Ruff：通过；
-- 全仓 Ruff 有日志旧模块 5 个既有 E741；
-- 尚未提交、推送或部署重庆服务器。
+- 当前状态文档记录的最近完整测试基线为 `197 passed`；本轮文档同步未重新运行；
+- 2026-11-30 标注集成测试 7 项、相关 Ruff、JavaScript 语法和差异检查已记录通过；
+- 2026-12-01 服务器终端 `docker ps` 实际显示 `hkc-vla-platform-1` 使用
+  `hkc-data-platform:v3.2.1-cq-ego-enhanced`，容器健康；
+- 本轮未核验服务器 Git 提交、MySQL 迁移状态和登录后浏览器功能，不宣称这些项目
+  已完成最新验收；
+- 当前 Markdown 同步修改仅在本地工作区，未提交、未推送、未部署。
 
 下一步：
 
-1. 人工验证名称冲突、回收站机器人关联和上传标记清理；
-2. 处理发现的问题；
-3. 提交并推送当前分支；
-4. 更新服务器代码和镜像；
-5. 服务器验收分布式上传、回收站关联和 X-VLA 训练；
-6. 验收后确定下一阶段稳定基线。
+1. 按当前分支源码逐个同步项目 Markdown更新；
 
 ## 8. 后续交接模板
 

@@ -20,7 +20,7 @@ chmod 600 .env
 - `HKC_MYSQL_PASSWORD`：平台 MySQL 账号密码；
 - `HKC_MYSQL_ROOT_PASSWORD`：MySQL root 密码；
 - `APP_UID`、`APP_GID`：持久化目录所有者；
-- 可选的 VLM、局域网和训练执行器配置。
+- 可选的 VLM、局域网、VLA 训练执行器和 LaWAM 执行器配置。
 
 两个 MySQL 密码必须非空且不同，不能写入 Git。storage 与 MySQL 目录也不能使用同一
 路径。
@@ -124,14 +124,24 @@ http://LAN_IP_ADDRESS:8000/login
 docker compose --env-file /path/to/server.env -p hkc-vla -f compose.yaml -f compose.server.yaml -f deploy/compose.server-source.yaml up -d --no-build --force-recreate --wait
 ```
 
-`--no-build` 要求 `HKC_IMAGE` 指定的镜像已经存在。需要宿主训练执行器时增加：
+`--no-build` 要求 `HKC_IMAGE` 指定的镜像已经存在。需要 X-VLA、π₀ 或 SmolVLA
+宿主执行器时增加：
 
 ```bash
 -f deploy/compose.training-agent.yaml
 ```
 
-并在服务器环境文件中设置 `HKC_TRAINING_AGENT_SOCKET_DIR`。完整服务器目录与备份
-要求见 `deploy/README.md`。
+并在服务器环境文件中设置 `HKC_TRAINING_AGENT_SOCKET_DIR`。需要 LaWAM 执行器时
+增加：
+
+```bash
+-f deploy/compose.lawam-agent.yaml
+```
+
+并设置 `HKC_LAWAM_AGENT_SOCKET_DIR`。两个 socket 目录都必须位于支持 Unix socket 的
+Linux 文件系统，不能放在 NTFS/exFAT。VLA 执行器详见
+`deploy/TRAINING_EXECUTOR.md`，LaWAM 详见 `deploy/LAWAM_EXECUTOR.md`。完整服务器目录与
+备份要求见 `deploy/README.md`。
 
 服务器只读挂载 `app/`、`migrations/`。修改 Python 代码后使用相同的 Compose
 组合执行 `restart platform`；静态资源刷新页面即可。依赖和 Dockerfile 变化仍需
@@ -141,7 +151,29 @@ docker compose --env-file /path/to/server.env -p hkc-vla -f compose.yaml -f comp
 docker compose --env-file /path/to/server.env -p hkc-vla -f compose.yaml -f compose.server.yaml -f deploy/compose.server-source.yaml ps
 ```
 
-如果运行时叠加了训练执行器文件，之后所有 `up`、`exec`、`logs` 和 `down`
+直接查看当前运行平台容器的镜像和状态：
+
+```bash
+docker ps --filter name=hkc-vla-platform \
+  --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
+```
+
+查看 Compose 中的平台容器 ID，再核对实际镜像 ID：
+
+```bash
+PLATFORM_ID=$(docker compose --env-file /path/to/server.env -p hkc-vla \
+  -f compose.yaml -f compose.server.yaml -f deploy/compose.server-source.yaml \
+  ps -q platform)
+
+docker inspect "$PLATFORM_ID" \
+  --format '容器={{.Name}} 镜像标签={{.Config.Image}} 镜像ID={{.Image}}'
+```
+
+服务器只读挂载宿主 `app/` 和 `migrations/`，因此镜像标签不能单独证明
+当前 Python 源码版本。同时执行 `git status --short --branch` 和
+`git log -1 --oneline --decorate` 核对服务器仓库。
+
+如果运行时叠加了任一执行器文件，之后所有 `up`、`exec`、`logs` 和 `down`
 命令都应保持同一组 `-f` 参数。
 
 ## 6. 用户管理
@@ -228,6 +260,17 @@ chmod 600 config.env
 ```bash
 ./upload_once.sh /path/to/dataset-a /path/to/dataset-b.zip
 ```
+
+数据集类别可通过参数或 `config.env` 中的 `HKC_DATASET_FAMILY` 选择：
+
+```bash
+./upload_once.sh --dataset-family vla /path/to/vla-dataset
+./upload_once.sh --dataset-family wam /path/to/wam-dataset.zip
+./upload_once.sh --dataset-family ego /path/to/ego-dataset.zip
+```
+
+`--dataset-family` 只允许 `vla`、`wam`、`ego`，并对当次命令中的所有来源生效；
+不同类别应分开执行上传命令。
 
 数据集显示名称自动使用文件夹名或 ZIP 去掉扩展名后的名称。平台不允许重复显示
 名称；需要自定义时先重命名来源。
@@ -321,5 +364,9 @@ ss -lnt | grep -E ':8000|:18000|:18001'
 
 ### 训练页面显示执行器离线
 
-检查服务器启动时是否叠加 `deploy/compose.training-agent.yaml`，以及 socket 目录、
-宿主执行器和模型专属容器。详见 `deploy/TRAINING_EXECUTOR.md`。
+- VLA 训练页：检查是否叠加 `deploy/compose.training-agent.yaml`、
+  `HKC_TRAINING_AGENT_SOCKET_DIR`、宿主执行器和 X-VLA/π₀/SmolVLA 容器；
+- LaWAM 页：检查是否叠加 `deploy/compose.lawam-agent.yaml`、
+  `HKC_LAWAM_AGENT_SOCKET_DIR`、LaWAM 宿主执行器和独立运行时。
+
+分别参考 `deploy/TRAINING_EXECUTOR.md` 和 `deploy/LAWAM_EXECUTOR.md`。

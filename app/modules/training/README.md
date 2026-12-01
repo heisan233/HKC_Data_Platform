@@ -1,63 +1,100 @@
 # 模型训练
 
-训练模块负责平台侧任务管理，不把 CUDA 或模型训练依赖装入平台容器。
+训练模块负责平台侧的数据预检、任务管理、状态展示和执行器通信。平台容器不安装
+CUDA、模型权重或训练依赖，也不直接启动 GPU 进程。
 
 ## 架构
 
 ```text
-平台应用
-  → Unix socket（推荐）或受控 HTTP runner
-  → 宿主训练执行器
-  → 模型专属 Docker（X-VLA、π₀ 或 SmolVLA）
-  → storage/training-runs 与 storage/models
+/training/                         /training/lawam
+VLA 训练页                       WAM 训练页
+  → 鉴权 Unix socket / 受控 HTTP   → 鉴权私有 Unix socket
+  → deploy/training_agent.py          → deploy/lawam_agent.py
+  → X-VLA / π₀ / SmolVLA 容器      → LaWAM 独立 Compose 容器
+  → training-runs/ 与 models/        → training-runs/lawam/
 ```
 
-生产环境推荐 Unix socket，并通过 `deploy/compose.training-agent.yaml` 只读挂入平台。
+VLA 生产部署推荐私有 Unix socket，通过 `deploy/compose.training-agent.yaml` 只读挂入
+平台。LaWAM 只通过独立私有 Unix socket 通信，使用 `deploy/compose.lawam-agent.yaml`。
 
-## 任务流程
+## VLA 任务流程
 
-1. 选择已审核可用的 LeRobot v3 DS；
-2. 训前检查数据快照、任务、动作维度和视频；
-3. 创建固定来源快照的 TR 任务；
-4. 执行器启动模型专属训练容器；
-5. 持久化日志、checkpoint 和状态；
-6. 对留出 Episode 计算前向损失；X-VLA 另计算动作 MAE；
-7. 校验并登记模型包。
+1. 只列出 `dataset_family=vla`、已审核可用且当前质检结论仍有效的 LeRobot v3 DS；
+2. 根据 X-VLA、π₀ 或 SmolVLA 执行元数据、Episode、帧数、`action`、视频和摘要预检；
+3. 按 DS 编号和 `info_sha256` 生成固定随机种子，划分训练 Episode 与留出验证 Episode；
+4. MySQL 创建稳定 `TR...` 任务，保存数据快照、分割、模型版本、预设和参数；
+5. 执行器再校验快照，只读挂载数据集和基座，启动对应模型容器；
+6. 持久化状态、进度、日志、checkpoint、指标和 GPU 遥测；
+7. 对留出 Episode 执行 checkpoint 加载/前向冒烟测试和离线损失评估；
+8. 校验模型包路径及 SHA-256，通过后才登记下载入口。
 
-离线损失和动作 MAE 仅用于链路与模型对比，不代表真实机器人任务成功率。
-π₀ 使用独立的 LeRobot v3 容器和基座权重，当前固定为 expert-only 微调、
-batch size 1。若抽样发现 `action` 与同帧 `observation.state` 完全相同，
-训前检查提示核对采集时序；这项检查本身不能确定动作语义。
+VLA 数据至少需要 2 个 Episode 才能划分训练集与验证集。π₀ 和 SmolVLA 还会抽样比较
+`action` 与同帧 `observation.state`；若完全相同，只提示核对采集时序，不会自动
+判定动作语义错误。
 
-SmolVLA 使用独立 Docker、只读基座和本地 SmolVLM2 配置与 tokenizer。执行器为每个
-任务生成私有配置副本，将公开仓库引用改为本地路径，并保持基座文件不变。当前采用
-expert-only 微调；训练、评估和打包期间容器均禁网。
+### VLA 模型边界
 
-## 页面能力
+- X-VLA：独立容器训练，离线评估包含留出损失和动作 MAE；
+- π₀：独立 LeRobot v3 容器和只读基座，当前固定为 expert-only 微调、batch size 1；
+- SmolVLA：独立容器、只读基座和本地 SmolVLM2 processor/tokenizer，当前为 expert-only 微调；
+- π₀ 和 SmolVLA 不会联网补齐基座、tokenizer 或配置；训练、评估和打包期间容器禁网。
 
-- 查看执行器、数据集和 VLM 状态；
-- 创建、取消和重试任务；
-- 查看日志、进度、评估指标和 Episode 动作曲线；
-- 下载已验证模型包；
-- 任务移入回收站、恢复和永久清理；
-- 已登录用户可通过受限执行器启停配置的 VLM 服务。
+## LaWAM 任务流程
 
-侧边栏将 `/training/` 标为 VLA 训练，将 `/training/lawam` 标为并列的 WAM 训练。
-WAM 页面选择已审核可用的 WAM 数据集，并提供训练与 LIBERO 评测参数，通过独立、受鉴权的 LaWAM 宿主执行器
-调用 Docker。训练任务支持查看详情、日志、取消、移入回收站、恢复与永久删除。
-普通删除保留产物；永久删除清理任务及关联评测的日志、检查点和视频，运行中的
-关联评测必须先结束。新训练目前只提供 LaWAM 预训练基座作为起点权重；评测检查点仅从所选训练任务的产物中读取。详情页根据实际训练日志显示总损失、分项损失、学习率、梯度范数、每步耗时和显存曲线；日志没有指标记录时显示空状态。新训练产物写入
-`storage/training-runs/lawam/`。训练使用平台 `storage/data/<DS 编号>/` 中的已审核数据集，
-可选全量、预设 goal 子集或指定 Episode。训前检查类别、质检结论、图像、状态、动作、
-任务和维度；执行器再核对数据快照并只读挂载所选目录。当前基座面向 Panda 数据。
+LaWAM 页只列出 `dataset_family=wam`、位于 `storage/data/`、已审核可用且当前质检
+通过的 DS。当前基座只支持 Panda 数据，训练前检查：
+
+- `robot_type=panda`；
+- `observation.images.image` 和 `observation.images.image2` 两路视频及实际 MP4；
+- `observation.state` 维度 `[8]`；
+- `action` 维度 `[7]`；
+- `task_index`、任务列表、Episode 元数据和数据快照。
+
+训练数据可选全量、管理员预设 goal 子集或自定义 Episode。新任务当前只提供 LaWAM
+预训练基座作为起点。任务记录、日志、checkpoint 和输出位于
+`storage/training-runs/lawam/WAM*/`。
+
+离线评测从所选训练任务产物中选择 checkpoint，支持 LIBERO Object、Spatial、Goal 和
+LIBERO-10。评测日志和视频位于该任务的 `eval/` 目录。
+
+## 页面与任务管理
+
+VLA 页支持：
+
+- 查看执行器、GPU、运行时、基座、数据集和 VLM 状态；
+- 执行训前检查，创建、取消和重试任务；
+- 查看日志、进度、指标历史、GPU 历史、评估和 Episode 动作曲线；
+- 下载通过路径和 SHA-256 复核的模型包；
+- 通过执行器启停管理员预先配置的 VLM 服务。停止前会阻止新 VLM 质检任务，
+  并拒绝在仍有 VLM 质检运行时停止。
+
+LaWAM 页支持：
+
+- 查看执行器、基座、数据集、任务详情、日志、checkpoint 和训练指标曲线；
+- 创建、取消训练任务，以及创建和取消 LIBERO 评测；
+- 在管理员配置固定 vLLM 容器后，可按每个训练任务的明确选项尝试训前停止它。
+
+## 回收站与永久删除
+
+- VLA 活跃任务提交删除后，平台先请求取消，确认进入终态后自动移入回收站；
+- VLA 失败、取消或中断任务可使用原数据快照、模型和预设重试为新 TR；
+- LaWAM 普通删除只移入回收站，保留训练产物；恢复后可继续查看；
+- 永久删除只允许从回收站执行，必须明确确认任务编号；
+- VLA 永久删除要求任务已终止、执行器先确认文件与模型包已清理，然后才删除
+  MySQL 记录；
+- LaWAM 永久删除会清理任务及关联评测的日志、checkpoint 和视频；运行中的关联评测
+  必须先结束；
+- 执行器离线、引用未清除或任一清理失败时，保留回收站记录以便重试。
 
 ## 边界
 
-- 执行器离线时不能提交真实训练；
-- 运行中的任务不能直接删除；
-- 数据集和基座权重只读挂载；
-- 训练容器默认禁网并限制可写目录；
+- 执行器离线、运行时不可用、基座缺失或 GPU 资源不足时不能提交真实训练；
+- 数据集、基座权重和评测 checkpoint 只读挂载；
 - 模型环境、GPU、缓存和权重不进入平台镜像；
-- 平台不会控制真实机器人进行在线评测。
+- VLA 与 LaWAM 执行器当前可能使用同一物理 GPU，主要依靠各自显存门槛防止明显冲突，
+  尚无统一的跨执行器资源锁；
+- 离线损失、动作 MAE 和 LIBERO 评测不等于真实机器人任务成功率；
+- 平台不控制真实机器人执行在线评测。
 
-部署见 `deploy/TRAINING_EXECUTOR.md`。
+VLA 执行器部署见 `deploy/TRAINING_EXECUTOR.md`；LaWAM 见 `deploy/LAWAM_EXECUTOR.md` 和
+`deploy/lawam_runtime/README.md`。

@@ -1,6 +1,6 @@
 # HKC 数采平台当前状态
 
-更新日期：2026-11-26
+更新日期：2026-12-01
 
 本文是当前代码事实的唯一状态说明，不记录旧版本开发流水账。开发规则见
 `AGENTS.md`，实际操作见 `how_use.md`。
@@ -13,7 +13,8 @@
 - 文件格式：当前真实业务以 LeRobot v3 为主；
 - 文件存储：数据集、报告、导出和模型位于 `storage/`；
 - 管理元数据：MySQL；旧 SQLite 不再读取或迁移；
-- 训练：平台通过宿主执行器调用模型专属 Docker；X-VLA、π₀ 与 SmolVLA 已接入；
+- 训练：VLA 宿主执行器已接入 X-VLA、π₀ 与 SmolVLA；WAM 通过独立
+  LaWAM 宿主执行器和 Docker 运行时执行；
 - 网络：仅可信内网 HTTP，没有 HTTPS。
 
 开始工作前：
@@ -182,15 +183,22 @@ EGO 模板包含 `observation.state` 和 `action` 的维度、数值有效性及
 
 ## 8. 训练边界
 
-平台容器只负责任务管理、数据预检、状态展示和执行器通信。宿主执行器负责：
+平台容器只负责任务管理、数据预检、状态展示和执行器通信，不安装
+CUDA 或模型训练环境。
+
+VLA 宿主执行器负责：
 
 - 固定数据快照；
-- 调用独立 X-VLA 训练容器；
+- 按任务选择调用独立 X-VLA、π₀ 或 SmolVLA 训练容器；
 - 保存日志、checkpoint、离线损失和动作 MAE；
 - 校验并登记模型包。
 
+独立 LaWAM 宿主执行器负责 WAM 数据预检、训练、评测、日志、checkpoint 和
+任务回收站；新任务当前以 LaWAM 预训练权重为起点。
+
 当前离线指标不等于真实机器人任务成功率。执行器离线或训练环境未部署时，平台不能
-提交真实训练任务。部署说明见 `deploy/TRAINING_EXECUTOR.md`。
+提交真实训练任务。VLA 部署说明见 `deploy/TRAINING_EXECUTOR.md`，LaWAM 部署说明见
+`deploy/LAWAM_EXECUTOR.md` 和 `deploy/lawam_runtime/README.md`。
 
 ## 9. 当前未完成或受限
 
@@ -202,34 +210,32 @@ EGO 模板包含 `observation.state` 和 `action` 的维度、数值有效性及
 - 数据定义不能创建新的图像、视频或深度媒体内容；
 - 分布式采集没有断点续传和常驻自动监听。
 
-## 10. 当前尚未提交的改动
+## 10. 当前分支交付状态
 
-截至 2026-11-25，本工作区已实现但尚未提交或推送，并已部署到重庆服务器：
-
-- VLA/WAM/EGO 整体质检方案模板和可选参考数据集；
-- 六类可编辑、可重复添加的机器人专项规则；
-- 对实际 Parquet 行、时间戳和 MP4 内容的检查；
-- 标准、声明、测量、覆盖率和异常证据的统一报告；
-- 质检方案数据集类别、模板和模板版本的 MySQL 结构；
-- 对应集成测试和本状态说明。
-
-已有重复名称不会被自动改名或删除；测试数据可按需要重置。
+- 当前功能基线为 `integration/hs-lxp-v3.2.1-cq` 的 `df63df4`；
+- 该提交已与 `origin/integration/hs-lxp-v3.2.1-cq` 对齐；
+- VLA/WAM/EGO 质检模板、机器人专项规则、实际 Parquet/MP4 检查、统一报告、
+  EGO LeRobot v3 上传与预览、可用/不可用 DS 标注、VLA/WAM 训练等功能均已
+  进入当前分支提交历史；
+- 工作区实时状态以 `git status --short --branch` 为准，不在本文固定记录易过期的
+  “尚未提交”清单。
 
 ## 11. 最近验证
 
 - 2026-11-30：标注页同时允许可用和不可用 LeRobot v3 数据集进入；可用源可读取工作台、播放视频并发布新的不可用派生 DS。标注集成测试 7 项、相关 Ruff、JavaScript 语法和差异检查通过。
 - 2026-11-26：数据处理页对 EGO 按所选 Episode 转码并缓存 H.264 原尺寸预览，播放范围改为从 0 秒开始；实际裁剪任务仍使用原视频及原始坐标。隔离 MySQL 下处理、标注和上传集成测试 36 项通过。
 - 2026-11-26：标注接口对 EGO 按所选 Episode 转码并缓存 H.264，工作台返回从 0 开始的相对播放时间；VLA/WAM 继续使用原视频。隔离 MySQL 下标注集成测试 7 项通过；重庆服务器 `DS000021` 的 Episode 1 生成约 8 秒 H.264 预览，播放范围从 0 秒开始。
-- 重庆服务器平台容器现通过 `deploy/compose.server-source.yaml` 只读挂载宿主 `app/` 和 `migrations/`，当前镜像为 `hkc-data-platform:v3.2.1-cq-ego-enhanced`。后续 Python 代码修改需重启平台容器，依赖和 Dockerfile 变化仍需构建镜像。
+- 重庆服务器平台容器通过 `deploy/compose.server-source.yaml` 只读挂载宿主 `app/` 和
+  `migrations/`。后续 Python 代码修改需重启平台容器，依赖和 Dockerfile 变化仍需构建镜像。
 - 隔离 MySQL 下完整测试：`197 passed`；
 - 全仓 Ruff：通过；
 - `app/static/js/quality.js` Node 语法检查：通过；
 - 开发镜像 `hkc-data-platform:v3.1` 构建：通过；
-- 重庆服务器镜像 `hkc-data-platform:v3.2.1-cq-annotation-unavailable` 构建并部署：通过；
+- 2026-12-01 在重庆服务器通过 `docker ps` 核验：当前运行容器为
+  `hkc-vla-platform-1`，实际使用镜像为 `hkc-data-platform:v3.2.1-cq-ego-enhanced`，
+  容器健康状态正常；
 - 服务器标注入口筛选到 3 个“不可用”数据集，平台和 MySQL 容器健康检查：通过；
 - 重庆服务器 MySQL 迁移版本为 9，平台和 MySQL 容器健康检查：通过；
 - 重庆服务器旧质检方案、版本、任务和审核记录已在备份后清空；
 - 重庆服务器 `DS000017` 及其两个 WAM 回收站任务已永久删除，目录和关联记录残留检查：通过；
-- 浏览器登录后的人工验收尚未执行。
 
-这些结果包含本机自动化验证和重庆服务器部署验证，不等同于登录后的浏览器人工验收。
