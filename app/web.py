@@ -6,6 +6,7 @@ Jinja2 会读取 ``app/templates`` 中的 HTML，并把路由传入的数据填�
 """
 
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi.templating import Jinja2Templates
 
@@ -13,10 +14,11 @@ from app.core.paths import TEMPLATES_DIR
 
 # 各模块通过 ``from app.web import templates`` 使用同一个模板目录。
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+DISPLAY_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 
 def local_datetime(value: str | None) -> str:
-    """Show stored UTC timestamps in the server's local system timezone."""
+    """Show stored timestamps in the platform's fixed user-facing timezone."""
     if not value:
         return "—"
     try:
@@ -25,7 +27,7 @@ def local_datetime(value: str | None) -> str:
         return value
     if timestamp.tzinfo is None:
         timestamp = timestamp.replace(tzinfo=UTC)
-    return timestamp.astimezone().strftime("%Y-%m-%d %H:%M")
+    return timestamp.astimezone(DISPLAY_TIMEZONE).strftime("%Y-%m-%d %H:%M")
 
 
 templates.env.filters["local_datetime"] = local_datetime

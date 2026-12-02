@@ -7,11 +7,13 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 LOG_RELATIVE_PATH = Path("system/logs/platform.jsonl")
 MAX_SCAN_BYTES = 4 * 1024 * 1024
 MAX_SCAN_LINES = 5_000
 _write_lock = threading.Lock()
+DISPLAY_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 MODULE_LABELS = {
     "dashboard": "工作台",
@@ -125,7 +127,7 @@ def log_snapshot(
     """Return filtered recent events plus statistics for the scanned window."""
 
     events = _read_events(root)
-    today = datetime.now(UTC).astimezone().date()
+    today = datetime.now(UTC).astimezone(DISPLAY_TIMEZONE).date()
     stats = {
         "total": len(events),
         "error": sum(event.get("level") == "ERROR" for event in events),
@@ -134,7 +136,7 @@ def log_snapshot(
     }
     for event in events:
         try:
-            if datetime.fromisoformat(event["time"]).astimezone().date() == today:
+            if datetime.fromisoformat(event["time"]).astimezone(DISPLAY_TIMEZONE).date() == today:
                 stats["today"] += 1
         except (TypeError, ValueError):
             pass

@@ -16,6 +16,8 @@
     grdn: '梯度范数', step_s: '每步耗时（秒）', mem_gb: '显存（GB）',
   };
   const svgNS = 'http://www.w3.org/2000/svg';
+  const formatDateTime = (value) => window.HKCDateTime.formatDateTime(value);
+  const currentTime = () => window.HKCDateTime.formatTime();
 
   function show(tab) {
     if (!tabs.includes(tab)) return;
@@ -99,7 +101,7 @@
       cell(row, job.status === 'RUNNING' ? `${job.progress || 0}% · ${job.step || 0}/${p.steps}` :
         job.status === 'COMPLETED' ? '100%' : '—');
       cell(row, job.loss);
-      cell(row, job.started_at || job.created_at);
+      cell(row, formatDateTime(job.started_at || job.created_at));
       const controls = cell(row, '');
       controls.textContent = '';
       action(controls, '查看详情', () => openDetail(job.id));
@@ -132,7 +134,7 @@
       cell(row, `${evaluation.status}${evaluation.reason ? ' · ' + evaluation.reason : ''}`);
       cell(row, evaluation.result ?
         `${evaluation.result.passed}/${evaluation.result.total} · ${evaluation.result.success_percent}%` : '—');
-      cell(row, evaluation.created_at);
+      cell(row, formatDateTime(evaluation.created_at));
       const controls = cell(row, '');
       controls.textContent = '';
       action(controls, '日志', () => openLog('eval', evaluation.id));
@@ -317,7 +319,7 @@
       if (state.detailId !== id) return;
       const p = job.parameters || {};
       byId('lawam-detail-title').textContent = `${job.id} · ${job.name}`;
-      byId('lawam-detail-updated').textContent = `状态：${job.status} · 更新于 ${new Date().toLocaleTimeString('zh-CN')}`;
+      byId('lawam-detail-updated').textContent = `状态：${job.status} · 更新于 ${currentTime()}`;
       const summary = byId('lawam-detail-summary');
       summary.replaceChildren();
       for (const [label, value] of [
@@ -344,8 +346,9 @@
         ['解冻 LLM 末层数', p.unfreeze_llm_layers],
         ['冻结视觉主干', p.freeze_vision ? '是' : '否'], ['冻结 LLM 主干', p.freeze_llm ? '是' : '否'],
         ['最新步数', job.step], ['最新 loss', job.loss], ['退出码', job.exit_code],
-        ['创建时间', job.created_at], ['开始时间', job.started_at], ['结束时间', job.completed_at],
-        ['删除时间', job.deleted_at], ['产物目录', `storage/training-runs/lawam/${job.id}/`],
+        ['创建时间', formatDateTime(job.created_at)], ['开始时间', formatDateTime(job.started_at)],
+        ['结束时间', formatDateTime(job.completed_at)], ['删除时间', formatDateTime(job.deleted_at)],
+        ['产物目录', `storage/training-runs/lawam/${job.id}/`],
       ]) detailField(grid, label, value);
       card.append(heading, grid);
       body.appendChild(card);

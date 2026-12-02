@@ -161,7 +161,7 @@
                     <td>
                         {% if record.summary %}{{ record.summary.total_episodes or record.summary.clip_count or '-' }}{% else %}-{% endif %}
                     </td>
-                    <td>{{ record.created_at or '-' }}</td>
+                    <td>{{ record.created_at|local_datetime }}</td>
                 </tr>
                 {% endfor %}
             </tbody>

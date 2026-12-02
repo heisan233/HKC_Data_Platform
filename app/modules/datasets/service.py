@@ -7,6 +7,7 @@ import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -19,6 +20,7 @@ MAX_EGO_MANIFEST_BYTES = 64 * 1024 * 1024
 MAX_LIST_FILES = 500
 MAX_CHART_POINTS = 2_000
 UNKNOWN_ROBOT_TYPE = "未声明"
+DISPLAY_TIMEZONE = ZoneInfo("Asia/Shanghai")
 JOINT_FIELDS = ("observation.state", "action")
 
 
@@ -553,7 +555,9 @@ def reports_for(root: Path, dataset_id: str) -> list[dict]:
             continue
         data = read_json(file) if file.suffix.lower() == ".json" else None
         rows.append({"name": file.name, "size": size_label(file.stat().st_size),
-                     "created_at": datetime.fromtimestamp(file.stat().st_mtime).astimezone().strftime("%Y-%m-%d %H:%M"),
+                     "created_at": datetime.fromtimestamp(
+                         file.stat().st_mtime, DISPLAY_TIMEZONE
+                     ).strftime("%Y-%m-%d %H:%M"),
                      "decision": (data or {}).get("decision", "—"), "status": (data or {}).get("status", "—")})
     return rows
 
